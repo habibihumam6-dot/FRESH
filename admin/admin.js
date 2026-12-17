@@ -187,7 +187,8 @@
     editing = null,
     shown = null,
     type = "berita",
-    filter = "semua";
+    filter = "berita", // jenis yang tampil di daftar kanan
+    loaded = false;
   let view = "konten"; // "konten" (berita dkk.), "anggota", atau "seleksi"
   const today = () =>
     new Date(Date.now() - new Date().getTimezoneOffset() * 60000)
@@ -261,6 +262,9 @@
     $("#save").textContent = editing ? "Simpan perubahan" : `Simpan ${c.label}`;
     editBadge.hidden = !editing;
     editor.classList.toggle("is-editing", !!editing);
+    // Daftar di kanan mengikuti jenis yang dipilih
+    filter = t;
+    if (loaded) render();
   }
 
   function reset(t = type) {
@@ -345,21 +349,22 @@
   }
   function render() {
     stats();
-    const n = (k) =>
-      k === "semua" ? rows.length : rows.filter((r) => typeOf(r) === k).length;
-    tabsEl.innerHTML = [
-      ["semua", "Semua"],
-      ...Object.entries(TYPES).map(([k, c]) => [k, c.label]),
-    ]
+    tabsEl.innerHTML = Object.entries(TYPES)
       .map(
-        ([k, l]) =>
-          `<button type="button" data-f="${k}" aria-pressed="${filter === k}">${l}<b>${n(k)}</b></button>`,
+        ([k, c]) =>
+          `<button type="button" data-f="${k}" aria-pressed="${filter === k}">${c.label}<b>${rows.filter((r) => typeOf(r) === k).length}</b></button>`,
       )
       .join("");
-    const show = rows.filter((r) => filter === "semua" || typeOf(r) === filter);
-    list.innerHTML = show.length
-      ? show.map(item).join("")
-      : `<li class="empty">${ico("inbox")}<span>Belum ada konten di sini. Pilih jenisnya di formulir, lalu simpan.</span></li>`;
+    // Hanya jenis terpilih, draf dipisah dari yang sudah terbit
+    const dipilih = rows.filter((r) => typeOf(r) === filter);
+    const seksi = (judul, cls, isi) =>
+      isi.length
+        ? `<li class="sec ${cls}">${judul}<b>${isi.length}</b></li>${isi.map(item).join("")}`
+        : "";
+    list.innerHTML = dipilih.length
+      ? seksi("Draf (belum tampil di web)", "draf", dipilih.filter((r) => !r.terbit)) +
+        seksi("Sudah terbit", "terbit", dipilih.filter((r) => r.terbit))
+      : `<li class="empty">${ico("inbox")}<span>Belum ada konten ${TYPES[filter].label}. Isi formulirnya, lalu simpan.</span></li>`;
     mark();
   }
   async function load() {
@@ -373,6 +378,7 @@
       return;
     }
     rows = data;
+    loaded = true;
     render();
   }
 
@@ -432,8 +438,13 @@
   tabsEl.addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (b) {
-      filter = b.dataset.f;
-      render();
+      say(listMsg, "", true);
+      // Tidak sedang mengubah: formulir ikut pindah jenis. Sedang mengubah: hanya daftarnya.
+      if (!editing) setType(b.dataset.f);
+      else {
+        filter = b.dataset.f;
+        render();
+      }
     }
   });
   $("#cancel").addEventListener("click", () => reset());
@@ -577,7 +588,7 @@
       say(
         msg,
         /check constraint/i.test(m)
-          ? "Database belum menerima jenis konten ini. Buka Supabase > SQL Editor, tempel seluruh isi file superbase-setup.sql, klik Run (cukup sekali), lalu simpan lagi."
+          ? "Database belum menerima jenis konten ini. Buka Supabase > SQL Editor, tempel seluruh isi file supabase-setup.sql, klik Run (cukup sekali), lalu simpan lagi."
           : `Gagal menyimpan: ${m}`,
         false,
       );
